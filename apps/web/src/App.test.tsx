@@ -2,59 +2,37 @@ import { describe, it, expect } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { App } from './App'
 
-describe('App', () => {
-  it('renders the header with title', () => {
+// Mock firebase auth since we don't want real network calls in unit tests
+// We can use the existing setup.ts which initializes a test environment,
+// OR simpler: just mock the useAuth hook if we want to test UI flows.
+// For integration tests, we'd use the emulator.
+// For check-build purposes, let's just ensure it renders.
+
+describe('App Navigation', () => {
+  it('renders the landing page by default', () => {
     render(<App />)
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('The Hytel Way')
+    expect(screen.getByText(/Fuel Your Fitness Journey/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Get Started/i })).toBeInTheDocument()
   })
 
-  it('renders the counter with initial value of 0', () => {
+  it('navigates to auth page on "Get Started" click', () => {
     render(<App />)
-    expect(screen.getByText('0')).toBeInTheDocument()
+    const getStartedBtn = screen.getByRole('button', { name: /Get Started/i })
+    fireEvent.click(getStartedBtn)
+
+    // Check if we are on the auth page (Sign Up mode)
+    expect(screen.getByText(/Create Account/i)).toBeInTheDocument()
   })
 
-  it('increments the counter when clicking increase button', () => {
+  it('navigates to auth page on "Sign In" click', () => {
     render(<App />)
-    const increaseButton = screen.getByRole('button', { name: /increment counter/i })
-    fireEvent.click(increaseButton)
-    expect(screen.getByText('1')).toBeInTheDocument()
-  })
+    // We might need to go back to landing if previous test affected history in same JSDOM instance?
+    // render(<App />) creates a NEW BrowserRouter, so history is fresh.
 
-  it('decrements the counter when clicking decrease button', () => {
-    render(<App />)
-    const decreaseButton = screen.getByRole('button', { name: /decrement counter/i })
-    fireEvent.click(decreaseButton)
-    expect(screen.getByText('-1')).toBeInTheDocument()
-  })
+    const signInBtn = screen.getByRole('button', { name: /Sign In/i })
+    fireEvent.click(signInBtn)
 
-  it('resets counter to zero when clicking reset button', () => {
-    render(<App />)
-    const increaseButton = screen.getByRole('button', { name: /increment counter/i })
-    const resetButton = screen.getByRole('button', { name: /reset/i })
-
-    // Increment a few times
-    fireEvent.click(increaseButton)
-    fireEvent.click(increaseButton)
-    expect(screen.getByText('2')).toBeInTheDocument()
-
-    // Reset
-    fireEvent.click(resetButton)
-    expect(screen.getByText('0')).toBeInTheDocument()
-  })
-
-  it('renders the stack overview card', () => {
-    render(<App />)
-    expect(screen.getByText('Stack Overview', { exact: false })).toBeInTheDocument()
-  })
-
-  it('renders the monorepo structure card', () => {
-    render(<App />)
-    expect(screen.getByText('Monorepo Structure', { exact: false })).toBeInTheDocument()
-  })
-
-  it('renders Vite and React logos', () => {
-    render(<App />)
-    expect(screen.getByAltText('Vite logo')).toBeInTheDocument()
-    expect(screen.getByAltText('React logo')).toBeInTheDocument()
+    // Check if we are on the auth page (Sign In mode)
+    expect(screen.getByText(/Welcome Back/i)).toBeInTheDocument()
   })
 })

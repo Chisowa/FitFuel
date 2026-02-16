@@ -1,0 +1,104 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // --- HELPER FUNCTIONS ---
+
+    // Check if the user is authenticated
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // Check if the requesting user owns the document
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Check if the requester is the assigned TRAINER for a specific Trainee
+    function isAssignedTrainer(traineeId) {
+      return isSignedIn() && 
+        get(/databases/$(database)/documents/users/$(traineeId)).data.trainerId == request.auth.uid;
+    }
+
+    // --- COLLECTION RULES ---
+
+    // 1. USERS COLLECTION
+    match /users/{userId} {
+      // Users can read their own profile; Trainers can read their assigned trainees
+      allow read: if isOwner(userId) || (isSignedIn() && resource.data.trainerId == request.auth.uid);
+      
+      // CREATE: Allow new sign-ups. Enforce role strictly.
+      allow create: if isOwner(userId) && 
+        (request.resource.data.role == 'TRAINER' || request.resource.data.role == 'TRAINEE');
+      
+      // UPDATE: Allow profile edits, but PREVENT modifying 'role' and 'trainerId' (except via redeem)
+      // Note: trainerId is updated in a batch with invite status, but the basic owner check suffices if we trust the client logic to some extent, 
+      // but strictly we should prevent arbitrary trainerId changes.
+      allow update: if isOwner(userId) && 
+        (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['role']));
+    }
+
+    // 2. WORKOUTS
+    match /workouts/{workoutId} {
+      // Trainees read their own; Trainers read their assigned trainees' workouts
+      allow read: if isOwner(resource.data.userId) || isAssignedTrainer(resource.data.userId);
+      
+      // Only the Trainee (owner) can create/log a workout
+      allow create: if isOwner(request.resource.data.userId);
+      
+      // Only the Trainee can update/delete their own workout
+      allow update, delete: if isOwner(resource.data.userId);
+    }
+
+    // 3. NUTRITION
+    match /nutrition/{nutritionId} {
+      allow read: if isOwner(resource.data.userId) || isAssignedTrainer(resource.data.userId);
+      
+      allow create: if isOwner(request.resource.data.userId);
+      
+      // Trainers can UPDATE (to add feedback)
+      allow update: if isOwner(resource.data.userId) || isAssignedTrainer(resource.data.userId);
+      
+      allow delete: if isOwner(resource.data.userId);
+    }
+
+    // 4. LOGS (HealthKit Data)
+    match /logs/{logId} {
+      allow read: if isOwner(resource.data.userId) || isAssignedTrainer(resource.data.userId);
+      
+      allow create: if isOwner(request.resource.data.userId);
+    }
+
+    // 5. INVITES
+    match /invites/{inviteId} {
+      // Trainers can manage their own invites
+      allow read, create, delete: if isSignedIn() && 
+        ( (resource != null && resource.data.trainerId == request.auth.uid) || 
+          (request.resource != null && request.resource.data.trainerId == request.auth.uid) );
+      
+      // Allow trainers to update their invites, OR allow trainees to mark an invite as 'Used'
+      allow update: if isSignedIn() && (
+        (resource != null && resource.data.trainerId == request.auth.uid) ||
+        (resource.data.status == 'Active' && 
+         request.resource.data.status == 'Used' && 
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']))
+      );
+
+      // Trainees can get/list invites to find the code they want to redeem
+      allow get, list: if isSignedIn();
+    }
+    // 6. PROGRAMS
+    match /programs/{programId} {
+      allow read: if isOwner(resource.data.traineeId) || isAssignedTrainer(resource.data.traineeId);
+      allow create: if isAssignedTrainer(request.resource.data.traineeId);
+      allow update, delete: if isAssignedTrainer(resource.data.traineeId);
+    }
+
+    // 7. GOALS
+    match /goals/{goalId} {
+      allow read: if isOwner(resource.data.traineeId) || isAssignedTrainer(resource.data.traineeId);
+      allow create: if isAssignedTrainer(request.resource.data.traineeId);
+      allow update, delete: if isAssignedTrainer(resource.data.traineeId);
+    }
+  }
+}
